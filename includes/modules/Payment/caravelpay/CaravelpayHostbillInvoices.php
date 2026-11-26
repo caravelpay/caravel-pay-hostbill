@@ -8,6 +8,7 @@ use CaravelPay\Connector\Checkout;
 use CaravelPay\Connector\Decision;
 use CaravelPay\Connector\InvoiceAdapter;
 use CaravelPay\Connector\Messages;
+use CaravelPay\Connector\Money;
 
 class CaravelpayHostbillInvoices extends InvoiceAdapter
 {
@@ -47,10 +48,29 @@ class CaravelpayHostbillInvoices extends InvoiceAdapter
             // currency was charged in US dollars; HostBill's books stay in the invoice currency).
             'in' => $checkout->amount(),
             'transaction_id' => $checkout->id(),
-            'fee' => '0',
+            'fee' => self::fee($checkout),
         ));
         $this->module->caravelLog($checkout, $decision->note, true);
         return true;
+    }
+
+    /**
+     * The 2% Caravel fee in the invoice's currency (rounded half-up to cents), or '0.00' when the buyer paid it.
+     *
+     * @param Checkout $checkout Verified checkout.
+     * @return string
+     */
+    public static function fee(Checkout $checkout)
+    {
+        if (\CaravelPay\FeeMode::BUYER === $checkout->feeMode()) {
+            return '0.00';
+        }
+        $cents = Money::cents($checkout->amount());
+        if ($cents === null) {
+            return '0.00';
+        }
+        $fee = intdiv((int) $cents * 2 + 50, 100);
+        return (string) Money::fromCents((string) $fee);
     }
 
     protected function held(array $reference, Checkout $checkout, Decision $decision)

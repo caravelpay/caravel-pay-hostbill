@@ -34,7 +34,7 @@ use CaravelPay\Connector\WebhookProcessor;
 
 class Caravelpay extends PaymentModule
 {
-    const CARAVEL_VERSION = '1.2.1';
+    const CARAVEL_VERSION = '1.2.2';
 
     protected $modname = 'Caravel Pay';
     protected $description = 'Card, Apple Pay and Google Pay. Payouts in USDC on Polygon, minus the 2% Caravel fee. No account or dashboard: get the Merchant ID and Secret with the bundled connect helper (see the module README).';
@@ -44,7 +44,7 @@ class Caravelpay extends PaymentModule
     protected $filename = 'class.caravelpay.php';
     protected $configuration = array(
         'Merchant ID' => array('value' => '', 'type' => 'input'),
-        'Secret' => array('value' => '', 'type' => 'input'),
+        'Secret' => array('value' => '', 'type' => 'password'),
         'Previous credentials' => array('value' => '', 'type' => 'textarea'),
         'Button text' => array('value' => 'Pay with card, Apple Pay or Google Pay', 'type' => 'input'),
         // Who pays the fees. Seller pays everything: the card provider's fee and the 2% Caravel fee come off what you
@@ -233,7 +233,7 @@ class Caravelpay extends PaymentModule
             $parts = parse_url($this->caravelCallbackUrl());
             $base = (isset($parts['scheme']) ? $parts['scheme'] : 'https') . '://' . (isset($parts['host']) ? $parts['host'] : '') . (isset($parts['path']) ? preg_replace('#[^/]*$#', '', $parts['path']) : '/');
         }
-        return $base . '?cmd=clientarea&action=invoice&id=' . (int) $invoice;
+        return rtrim($base, '/') . '/?cmd=clientarea&action=invoice&id=' . (int) $invoice;
     }
 
     /**
