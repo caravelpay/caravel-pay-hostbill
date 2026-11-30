@@ -34,7 +34,7 @@ use CaravelPay\Connector\WebhookProcessor;
 
 class Caravelpay extends PaymentModule
 {
-    const CARAVEL_VERSION = '1.2.2';
+    const CARAVEL_VERSION = '1.2.3';
 
     protected $modname = 'Caravel Pay';
     protected $description = 'Card, Apple Pay and Google Pay. Payouts in USDC on Polygon, minus the 2% Caravel fee. No account or dashboard: get the Merchant ID and Secret with the bundled connect helper (see the module README).';
@@ -52,6 +52,10 @@ class Caravelpay extends PaymentModule
         // fee is added too. Card surcharges are restricted in some countries: check your local rules first.
         'Who pays the fees' => array('value' => 'Seller pays everything (default)', 'type' => 'select',
             'default' => array('Seller pays everything (default)', 'Split: buyer pays the card fee', 'Buyer pays everything')),
+        // 1.2.3: test checkouts in the sandbox (no real payment). While it is on, the payment button is shown only to the IP
+        // addresses listed below (your own), so a client never reaches a test checkout; a test checkout never records a payment.
+        'Test mode' => array('value' => 'Off', 'type' => 'select', 'default' => array('Off', 'On: test checkouts, no real payment')),
+        'Test mode IP addresses' => array('value' => '', 'type' => 'input'),
     );
 
     /** @var CaravelPay\Connector\Api|null tests inject a fake */
@@ -81,6 +85,9 @@ class Caravelpay extends PaymentModule
             }
             return '<p>' . htmlspecialchars((new Messages())->render('start.usd_only'), ENT_QUOTES, 'UTF-8') . '</p>';
         }
+        if ($this->caravelTestMode() && !$this->caravelTestVisible()) {
+            return '<p>' . htmlspecialchars('This payment method is not available yet.', ENT_QUOTES, 'UTF-8') . '</p>';
+        }
         $invoice = (int) $this->invoice_id;
         $cents = Money::cents($due);
         // A US dollar invoice keeps the link it always had; another currency travels in the link and in its signature.
@@ -88,7 +95,7 @@ class Caravelpay extends PaymentModule
             + array('token' => $this->caravelToken($credentials, $invoice, $cents, $currency));
         $url = $this->caravelCallbackUrl() . (strpos($this->caravelCallbackUrl(), '?') === false ? '?' : '&') . http_build_query($query);
         $label = (string) $this->configuration['Button text']['value'];
-        $html = '<a class="btn btn-primary" href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($label !== '' ? $label : 'Pay', ENT_QUOTES, 'UTF-8') . '</a>';
+        $html = ($this->caravelTestMode() ? '<p><strong>TEST MODE: no real payment.</strong></p>' : '') . '<a class="btn btn-primary" href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($label !== '' ? $label : 'Pay', ENT_QUOTES, 'UTF-8') . '</a>';
         // An invoice that isn't in US dollars: say what the client is charged, before they leave.
         $charged = $this->caravelCurrencyNotice($credentials, $currency, $due);
         if ($charged !== '') {
@@ -154,7 +161,8 @@ class Caravelpay extends PaymentModule
             $this->caravelStart();
             return;
         }
-        $processor = new WebhookProcessor($this->caravelConnection(), new CaravelpayHostbillInvoices($this, new Messages()), new NullEventLog(), new Messages(), array($this->caravelCallbackUrl()));
+        $processor = (new WebhookProcessor($this->caravelConnection(), new CaravelpayHostbillInvoices($this, new Messages()), new NullEventLog(), new Messages(), array($this->caravelCallbackUrl())))
+            ->withTestMode($this->caravelTestMode());
         $body = self::$caravelRawBody !== null ? self::$caravelRawBody : (string) file_get_contents('php://input');
         $response = $processor->handle($body, $_SERVER, isset($_SERVER['REQUEST_METHOD']) ? (string) $_SERVER['REQUEST_METHOD'] : 'GET');
         self::$caravelLastStatus = $response->status;
@@ -181,8 +189,12 @@ class Caravelpay extends PaymentModule
             $this->caravelPage($messages->render('start.cannot_pay'), $invoice);
             return;
         }
+        if ($this->caravelTestMode() && !$this->caravelTestVisible()) {
+            $this->caravelPage($messages->render('start.unavailable'), $invoice);
+            return;
+        }
         $return = $this->caravelInvoiceUrl($invoice);
-        $result = (new InvoiceCheckoutStarter($this->caravelConnection()))->withFeeMode($this->caravelFeeMode())
+        $result = (new InvoiceCheckoutStarter($this->caravelConnection()))->withFeeMode($this->caravelFeeMode())->withTestMode($this->caravelTestMode())
             ->start('hb' . $invoice, Money::fromCents($cents), $currency, $return, $return, $this->caravelCallbackUrl());
         if ($result->ok()) {
             $this->caravelRedirect($result->redirect);
@@ -202,6 +214,21 @@ class Caravelpay extends PaymentModule
         $value = isset($this->configuration['Who pays the fees']['value']) ? (string) $this->configuration['Who pays the fees']['value'] : '';
         $mode = array_search($value, \CaravelPay\FeeMode::labels(), true);
         return \CaravelPay\FeeMode::normalize($mode !== false ? $mode : $value);
+    }
+
+    /** Test mode (1.2.3): new checkouts are test checkouts (no real payment). */
+    public function caravelTestMode()
+    {
+        return isset($this->configuration['Test mode']['value']) && 0 === strpos((string) $this->configuration['Test mode']['value'], 'On');
+    }
+
+    /** Test mode: this visitor's address is one of the "Test mode IP addresses" (comma-separated). None listed: nobody. */
+    public function caravelTestVisible()
+    {
+        $list = isset($this->configuration['Test mode IP addresses']['value']) ? (string) $this->configuration['Test mode IP addresses']['value'] : '';
+        $allowed = array_filter(array_map('trim', explode(',', $list)), 'strlen');
+        $ip = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '';
+        return $ip !== '' && in_array($ip, $allowed, true);
     }
 
     /** Overridden in tests. */

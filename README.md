@@ -79,6 +79,10 @@ re-reads the checkout with the signed API (`GET /v1/checkouts/{id}`) and only th
 Each checkout's `order_id` is `hb<invoice>-<amount in cents>-<attempt>`, for example `hb1042-1999-1`.
 Refunds aren't available through the module: send them from your wallet.
 
+## Test mode
+
+From version 1.2.3: turn on **Test mode** to create test checkouts with no real payment. The payment page shows a test panel instead of payment options (pay in full, pay part, pay after expiry, let it expire), and the same signed webhooks arrive, marked as test. A test checkout never marks an order or invoice paid: it is noted "TEST — not paid". While test mode is on, the payment button is shown only to the addresses in "Test mode IP addresses". Turn it off before taking real payments. See https://caravelpay.app/docs/test-mode
+
 ## Switching from PayGate
 
 PayGate offers no HostBill module (HostBill's built-in "Paygate" gateway appears to belong to an unrelated provider), so
